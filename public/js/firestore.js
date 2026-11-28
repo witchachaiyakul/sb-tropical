@@ -1,4 +1,20 @@
 // public/js/firestore.js
+// ==================== AUTO FORCE RELOAD ON NEW DEPLOY ====================
+const APP_BUILD_VERSION = "28112026_v1_fix"; // 1. เปลี่ยนเลขนี้ในโค้ดก่อน Deploy
+
+if (typeof db !== 'undefined') {
+  db.collection('system_config').doc('app_version').onSnapshot((doc) => {
+    if (!doc.exists) return;
+    const latestVersion = String(doc.data().version || '').trim();
+    const reloadKey = `reloaded_for_${latestVersion}`;
+
+    if (latestVersion && latestVersion !== APP_BUILD_VERSION && !sessionStorage.getItem(reloadKey)) {
+      console.warn(`🔄 พบอัปเดตระบบใหม่ (${latestVersion}) กำลังรีเฟรชหน้าจอ...`);
+      sessionStorage.setItem(reloadKey, 'true'); // กันรีเฟรชซ้ำในแท็บเดิม
+      window.location.reload();
+    }
+  });
+}
 
 // 🟢 ตั้งค่า Firebase Project
 const firebaseConfig = {
