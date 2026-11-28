@@ -11,6 +11,16 @@
         "source": "/",
         "destination": "/login.html",
         "type": 302
+      },
+      {
+        "source": "/sale-record.html",
+        "destination": "/sale_record_v2.html",
+        "type": 302
+      },
+      {
+        "source": "/bill.html",
+        "destination": "/bill_v2.html",
+        "type": 302
       }
     ],
     "headers": [
