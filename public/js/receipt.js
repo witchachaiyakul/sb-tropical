@@ -3,6 +3,7 @@
 let unreceiptedCache = [];
 let rcpSortColumn = 'date';
 let rcpSortAsc = true;
+let isGeneratingReceipts = false;
 
 document.addEventListener('DOMContentLoaded', function () {
   initRcpFilters();
@@ -180,6 +181,9 @@ function toggleSelectAllRcp(master) {
 
 // 🟢 ออกใบเสร็จรับเงิน (ส่งข้อมูลให้ GAS สร้าง PDF แล้วอัปเดตสถานะลง Firestore)
 async function generateBatchReceipts() {
+  // 🔒 ป้องกันการกดปุ่มซ้ำซ้อนขณะกำลังสร้างใบเสร็จ
+  if (isGeneratingReceipts) return;
+
   const selectedIds = Array.from(document.querySelectorAll('.rcp-item-check:checked')).map(cb => cb.value);
 
   if (selectedIds.length === 0) {
@@ -199,6 +203,8 @@ async function generateBatchReceipts() {
   });
 
   if (!result.isConfirmed) return;
+
+  isGeneratingReceipts = true; // 🔒 ล็อกสถานะทันทีเมื่อกดยืนยัน
 
   Swal.fire({
     title: 'กำลังออกใบเสร็จรับเงิน...',
@@ -239,29 +245,43 @@ async function generateBatchReceipts() {
     if (typeof google !== 'undefined' && google.script && google.script.run) {
       google.script.run
         .withSuccessHandler(async (response) => {
-          await handleReceiptResponse(response, selectedIds, selectedItems);
+          try {
+            await handleReceiptResponse(response, selectedIds, selectedItems);
+          } finally {
+            isGeneratingReceipts = false; // 🔓 ปลดล็อกหลังจัดการผลลัพธ์เสร็จ
+          }
         })
         .withFailureHandler(async (err) => {
-          if (typeof writeActivityLog === 'function') {
-            await writeActivityLog({
-              module: 'RECEIPT',
-              functionName: 'generateBatchReceipts',
-              action: 'ERROR_CREATE_RECEIPT',
-              summary: `ออกใบเสร็จรับเงินไม่สำเร็จ (GAS Error): ${err.message || err}`,
-              afterData: { saleNos: selectedItems.map(x => x.saleNo || x.id) }
-            });
+          try {
+            if (typeof writeActivityLog === 'function') {
+              await writeActivityLog({
+                module: 'RECEIPT',
+                functionName: 'generateBatchReceipts',
+                action: 'ERROR_CREATE_RECEIPT',
+                summary: `ออกใบเสร็จรับเงินไม่สำเร็จ (GAS Error): ${err.message || err}`,
+                afterData: { saleNos: selectedItems.map(x => x.saleNo || x.id) }
+              });
+            }
+            Swal.fire('เกิดข้อผิดพลาด', err.toString(), 'error');
+            await loadUnreceiptedData(); // 🔄 โหลดข้อมูลใหม่เผื่อฝั่ง GAS บันทึกไปก่อนเน็ตหลุด
+          } finally {
+            isGeneratingReceipts = false; // 🔓 ปลดล็อกเมื่อเกิด Error
           }
-          Swal.fire('เกิดข้อผิดพลาด', err.toString(), 'error');
         })
         .createBatchReceiptsFromSalesData(salesDataForGas);
     } else if (typeof callBackendApi === 'function') {
-      res = await callBackendApi('createBatchReceiptsFromSalesData', { salesDataList: salesDataForGas });
-      await handleReceiptResponse(res, selectedIds, selectedItems);
+      try {
+        res = await callBackendApi('createBatchReceiptsFromSalesData', { salesDataList: salesDataForGas });
+        await handleReceiptResponse(res, selectedIds, selectedItems);
+      } finally {
+        isGeneratingReceipts = false; // 🔓 ปลดล็อกหลัง callBackendApi ทำงานเสร็จ
+      }
     } else {
       throw new Error("ไม่พบช่องทางการเชื่อมต่อ Google Apps Script");
     }
 
   } catch (err) {
+    isGeneratingReceipts = false; // 🔓 ปลดล็อกหากเกิด Exception
     console.error("❌ Error generating receipts:", err);
     if (typeof writeActivityLog === 'function') {
       await writeActivityLog({
@@ -273,13 +293,16 @@ async function generateBatchReceipts() {
       });
     }
     Swal.fire('เกิดข้อผิดพลาด', err.toString(), 'error');
+    await loadUnreceiptedData(); // 🔄 โหลดข้อมูลใหม่เผื่อฝั่ง GAS บันทึกไปก่อนเน็ตหลุด
   }
 }
 
 // Helper ประมวลผลผลลัพธ์หลังสร้าง PDF
 async function handleReceiptResponse(res, selectedIds, selectedItems = []) {
   const saleNos = selectedItems.map(x => x.saleNo || x.id);
-  const receiptNos = selectedItems.map(x => x.receiptNo).filter(Boolean);
+  const receiptNos = (res && Array.isArray(res.receiptNos) && res.receiptNos.length > 0)
+    ? res.receiptNos
+    : selectedItems.map(x => x.receiptNo).filter(Boolean);
   const totalAmount = selectedItems.reduce((sum, x) => sum + (parseFloat(x.totalAmount) || 0), 0);
 
   if (res && res.success) {

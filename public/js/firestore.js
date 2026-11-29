@@ -19,7 +19,7 @@ db.settings({
 });
 
 // ==================== AUTO FORCE RELOAD ON NEW DEPLOY ====================
-const APP_BUILD_VERSION = "28112026_v1_fix"; // 1. เปลี่ยนเลขนี้ในโค้ดก่อน Deploy
+const APP_BUILD_VERSION = "29112026_0755"; // 1. เปลี่ยนเลขนี้ในโค้ดก่อน Deploy
 
 if (typeof db !== 'undefined') {
   db.collection('system_config').doc('app_version').onSnapshot((doc) => {
@@ -290,7 +290,6 @@ async function saveSaleRecord(data) {
     }
 
     const basePayload = {
-      receiptNo: data.receiptNo || '',
       date: formattedDate,
       buyerName: data.buyerName || '',
       itemType: data.itemType || 'น้ำมัน',
@@ -341,6 +340,7 @@ async function saveSaleRecord(data) {
         const newPayload = {
           ...basePayload,
           saleNo: candidateSaleNo,
+          receiptNo: data.receiptNo || '',
           createdAt: firebase.firestore.FieldValue.serverTimestamp(),
           isBilled: false,
           isReceiptIssued: false
