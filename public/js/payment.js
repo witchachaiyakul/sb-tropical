@@ -31,6 +31,47 @@ function initYearDropdown() {
   if (endYearSelect) endYearSelect.innerHTML = yearHtml;
   if (startMonthSelect) startMonthSelect.value = currentMonth;
   if (endMonthSelect) endMonthSelect.value = currentMonth;
+
+  // สร้างตัวเลือกวันที่เริ่มต้น (วันที่ 1 ถึงวันสุดท้ายของเดือน)
+  updatePmtDayOptions(true);
+}
+
+function updatePmtDayOptions(isInitial = false) {
+  const startDEl = document.getElementById('pmtStartDay');
+  const startMEl = document.getElementById('pmtStartMonth');
+  const startYEl = document.getElementById('pmtStartYear');
+
+  const endDEl = document.getElementById('pmtEndDay');
+  const endMEl = document.getElementById('pmtEndMonth');
+  const endYEl = document.getElementById('pmtEndYear');
+
+  if (!startDEl || !startMEl || !startYEl || !endDEl || !endMEl || !endYEl) return;
+
+  // 1. คำนวณวันสูงสุดของฝั่งเริ่มต้น
+  const sMonth = parseInt(startMEl.value, 10) || (new Date().getMonth() + 1);
+  const sYearAD = (parseInt(startYEl.value, 10) || (new Date().getFullYear() + 543)) - 543;
+  const maxStartDays = new Date(sYearAD, sMonth, 0).getDate();
+  const prevStartDay = parseInt(startDEl.value, 10) || 1;
+
+  let startDayHtml = '';
+  for (let d = 1; d <= maxStartDays; d++) {
+    startDayHtml += `<option value="${d}">${d}</option>`;
+  }
+  startDEl.innerHTML = startDayHtml;
+  startDEl.value = isInitial ? '1' : String(Math.min(prevStartDay, maxStartDays));
+
+  // 2. คำนวณวันสูงสุดของฝั่งสิ้นสุด
+  const eMonth = parseInt(endMEl.value, 10) || (new Date().getMonth() + 1);
+  const eYearAD = (parseInt(endYEl.value, 10) || (new Date().getFullYear() + 543)) - 543;
+  const maxEndDays = new Date(eYearAD, eMonth, 0).getDate();
+  const prevEndDay = parseInt(endDEl.value, 10) || maxEndDays;
+
+  let endDayHtml = '';
+  for (let d = 1; d <= maxEndDays; d++) {
+    endDayHtml += `<option value="${d}">${d}</option>`;
+  }
+  endDEl.innerHTML = endDayHtml;
+  endDEl.value = isInitial ? String(maxEndDays) : String(Math.min(prevEndDay, maxEndDays));
 }
 
 function switchPaymentTab(tabName) {
@@ -60,24 +101,34 @@ function switchPaymentTab(tabName) {
 }
 
 async function loadPaymentManagementData() {
+  const startDEl = document.getElementById('pmtStartDay');
   const startM = document.getElementById('pmtStartMonth').value;
   const startYBE = parseInt(document.getElementById('pmtStartYear').value, 10);
+
+  const endDEl = document.getElementById('pmtEndDay');
   const endM = document.getElementById('pmtEndMonth').value;
   const endYBE = parseInt(document.getElementById('pmtEndYear').value, 10);
 
   const startYAD = startYBE - 543;
   const endYAD = endYBE - 543;
 
-  const startDateStr = `${startYAD}/${startM}/01`;
-  const lastDay = new Date(endYAD, parseInt(endM, 10), 0).getDate();
-  const endDateStr = `${endYAD}/${endM}/${String(lastDay).padStart(2, '0')}`;
+  const maxStartDays = new Date(startYAD, parseInt(startM, 10), 0).getDate();
+  const startD = startDEl ? Math.min(parseInt(startDEl.value, 10) || 1, maxStartDays) : 1;
+
+  const maxEndDays = new Date(endYAD, parseInt(endM, 10), 0).getDate();
+  const endD = endDEl ? Math.min(parseInt(endDEl.value, 10) || maxEndDays, maxEndDays) : maxEndDays;
+
+  const startDateStr = `${startYAD}/${startM}/${String(startD).padStart(2, '0')}`;
+  const endDateStr = `${endYAD}/${endM}/${String(endD).padStart(2, '0')}`;
 
   if (startDateStr > endDateStr) {
     if (typeof Swal !== 'undefined') {
-      Swal.fire('ช่วงเวลาไม่ถูกต้อง', 'เดือน/ปี เริ่มต้น ต้องไม่มากกว่า เดือน/ปี สิ้นสุด', 'warning');
+      Swal.fire('ช่วงเวลาไม่ถูกต้อง', 'วันที่เริ่มต้น ต้องไม่มากกว่า วันที่สิ้นสุด', 'warning');
     }
     return;
   }
+
+  const buyerFilter = document.getElementById('pmtFilterName') ? document.getElementById('pmtFilterName').value : 'ALL';
 
   if (typeof Swal !== 'undefined') {
     Swal.fire({ title: 'กำลังโหลดข้อมูล...', allowOutsideClick: false, didOpen: () => Swal.showLoading() });
@@ -86,7 +137,7 @@ async function loadPaymentManagementData() {
   try {
     if (currentPaymentTab === 'credit') {
       document.getElementById('creditSalesTableBody').innerHTML = '<tr><td colspan="8" class="text-center py-4 text-muted">กำลังดึงข้อมูลลูกหนี้เงินเชื่อ...</td></tr>';
-      const res = await getCreditSalesByDateRange(startDateStr, endDateStr, 'ALL');
+      const res = await getCreditSalesByDateRange(startDateStr, endDateStr, buyerFilter);
       if (typeof Swal !== 'undefined') Swal.close();
       renderCreditSalesTable(res);
     } else {
